@@ -41,6 +41,7 @@ from utils.social import (
     clean_social_url
 )
 from services.social_downloader import download_social_content
+from utils.telegram_photos import send_photos, is_photo_processing_error
 from middleware.access import register_access_middleware
 
 
@@ -338,7 +339,7 @@ async def process_single_url(original_message: types.Message, url: str, msg: typ
                                 else:
                                     media_group.append(InputMediaPhoto(media=file_id))
 
-                            messages = await bot.send_media_group(
+                            messages = await send_photos(bot,
                                 chat_id=original_message.chat.id,
                                 media=media_group
                             )
@@ -424,8 +425,19 @@ async def process_single_url(original_message: types.Message, url: str, msg: typ
 
             return False
 
+        async def _send_cached_or_reset(cached_media):
+            try:
+                return await _try_send_cached(cached_media)
+            except Exception as cache_error:
+                if not is_slideshow or not is_photo_processing_error(cache_error):
+                    raise
+                from database.db import delete_slideshow_cache
+                await delete_slideshow_cache(clean_url)
+                logger.warning("⚠️ Telegram отклонил фото из кэша; скачиваю и подготавливаю заново")
+                return False
+
         # Сначала проверяем, есть ли уже готовый кэш
-        if await _try_send_cached(cached):
+        if await _send_cached_or_reset(cached):
             return
 
         # Контента нет в кэше — захватываем блокировку загрузки
@@ -455,7 +467,7 @@ async def process_single_url(original_message: types.Message, url: str, msg: typ
                     if cached and cached[1]:
                         break
 
-            if await _try_send_cached(cached):
+            if await _send_cached_or_reset(cached):
                 return
 
             # Если кэш так и не появился, пытаемся скачать сами
@@ -704,7 +716,7 @@ async def _process_slideshow(original_message, content_path, caption_text, clean
                     max_retries = 3
                     while retry_count < max_retries:
                         try:
-                            messages = await bot.send_media_group(
+                            messages = await send_photos(bot,
                                 chat_id=TRASH_GROUP_ID,
                                 media=media_group
                             )
@@ -776,7 +788,7 @@ async def _process_slideshow(original_message, content_path, caption_text, clean
                 max_retries = 3
                 while retry_count < max_retries:
                     try:
-                        messages = await bot.send_media_group(
+                        messages = await send_photos(bot,
                             chat_id=original_message.chat.id,
                             media=media_group
                         )
@@ -818,7 +830,7 @@ async def _process_slideshow(original_message, content_path, caption_text, clean
                 max_retries = 3
                 while retry_count < max_retries:
                     try:
-                        messages = await bot.send_media_group(
+                        messages = await send_photos(bot,
                             chat_id=original_message.chat.id,
                             media=media_group
                         )
