@@ -33,6 +33,8 @@ from utils.progress import DownloadProgress
 from services.downloaders.base import is_safe_url
 from database.audio import audio_downloaded
 from database.limits import is_blacklisted
+from utils.youtube import youtube_playlist_url
+from utils.user_errors import user_error, with_error_context
 
 router = Router(name="download_video")
 
@@ -40,6 +42,9 @@ router = Router(name="download_video")
 def clean_url(url: str) -> str:
     """Очищает URL, сохраняя важные query параметры для платформ, которым они нужны"""
     try:
+        playlist = youtube_playlist_url(url)
+        if playlist:
+            return playlist
         parsed = urlparse(url)
 
         # Для SoundCloud коротких ссылок (on.soundcloud.com) получаем полный URL
@@ -604,8 +609,12 @@ async def background_trash_cache_video_and_audio(
                 pass
 
 
+@with_error_context
 async def process_single_url(message: Message, url: str, original_msg_id: int = None, status_msg: Message = None, url_index: int = None, total_urls: int = None, only_audio: bool = False) -> bool:
     """Обрабатывает загрузку одного URL. Возвращает True если успешно, False если ошибка"""
+    if youtube_playlist_url(url):
+        from .youtube_playlist import open_playlist
+        return await open_playlist(message, url, status_msg)
     # Проверка URL на SSRF (запрет internal/private IP)
     if not is_safe_url(url):
         err_kb = create_delete_button(message)
@@ -774,14 +783,12 @@ async def process_single_url(message: Message, url: str, original_msg_id: int = 
         progress = DownloadProgress(url, downloader.name)
         hook = progress.make_progress_hook()
         
-        loop = asyncio.get_running_loop()
-        
         # Синхронная обёртка для вызова async download() в отдельном потоке
         def _sync_download():
             return asyncio.run(downloader.download(url, temp_dir, hook))
         
         # Запускаем загрузку в отдельном потоке (yt-dlp блокирующий)
-        download_task = loop.run_in_executor(None, _sync_download)
+        download_task = asyncio.create_task(asyncio.to_thread(_sync_download))
         
         # Async updater loop — обновляем сообщение раз в 3 секунды
         last_text = ""
@@ -810,7 +817,7 @@ async def process_single_url(message: Message, url: str, original_msg_id: int = 
                 [InlineKeyboardButton(text="🗑️ Удалить", callback_data="delete_message")]
             ])
             await local_status_msg.edit_text(
-                "❌ Произошла ошибка при обработке запроса",
+                user_error(),
                 reply_markup=_err_kb
             )
             return False
@@ -1036,6 +1043,7 @@ async def process_single_url(message: Message, url: str, original_msg_id: int = 
             
             # Отправляем части ПО ОДНОЙ (не группой, чтобы избежать лимита на общий размер)
             all_sent_messages = []
+            last_send_error = None
             for i, part_path in enumerate(final_valid_parts, 1):
                 try:
                     input_file = FSInputFile(part_path, filename=os.path.basename(part_path))
@@ -1076,6 +1084,14 @@ async def process_single_url(message: Message, url: str, original_msg_id: int = 
                     logger.info(f"✅ Отправлена часть {i}/{total_parts}")
                 except Exception as e:
                     logger.error(f"❌ Ошибка отправки части {i}/{total_parts}: {e}")
+                    last_send_error = e
+
+            if len(all_sent_messages) != total_parts:
+                await local_status_msg.edit_text(
+                    f"Отправлено частей: {len(all_sent_messages)} из {total_parts}.\n"
+                    + user_error(last_send_error, stage='upload')
+                )
+                return False
             
             # Удаляем статусное сообщение
             try:
@@ -1218,7 +1234,7 @@ async def process_single_url(message: Message, url: str, original_msg_id: int = 
                 [InlineKeyboardButton(text="🗑️ Удалить", callback_data="delete_message")]
             ])
             await local_status_msg.edit_text(
-                "❌ Произошла ошибка при обработке запроса",
+                user_error(e, stage="processing"),
                 reply_markup=_err_kb
             )
         else:
@@ -1228,7 +1244,7 @@ async def process_single_url(message: Message, url: str, original_msg_id: int = 
                 [InlineKeyboardButton(text="🗑️ Удалить", callback_data="delete_message")]
             ])
             await message.answer(
-                "❌ Произошла ошибка при обработке запроса",
+                user_error(e, stage="processing"),
                 reply_markup=_err_kb
             )
         return False
@@ -1288,6 +1304,7 @@ async def download_video_command(message: Message):
                 f"Или: ответьте командой /dw на сообщение со ссылками\n\n"
                 f"💡 Поддерживается загрузка нескольких видео за раз!\n"
                 f"💡 Используйте флаг -a (или -ф) для мгновенной выдачи аудио: /dw -a <url>\n\n"
+                f"📋 Ссылка на YouTube-плейлист открывает выбор роликов вместо скачивания всего списка.\n\n"
                 f"Поддерживаемые платформы:\n{platforms_text}\n\n"
                 f"💡 Используйте /dw help для подробной справки",
                 reply_markup=create_delete_button(message)
@@ -1319,6 +1336,11 @@ async def download_video_command(message: Message):
                 f"• Скачивание полного аудио из разделённых видео\n"
                 f"• Множественная загрузка (несколько URL за раз)\n"
                 f"• Кэширование медиафайлов для быстрого доступа\n\n"
+                f"📋 YouTube-плейлисты:\n"
+                f"• Отправьте ссылку на плейлист — с /dw или без команды\n"
+                f"• Отметьте до 5 роликов, затем выберите видео или аудио\n"
+                f"• По 10 позиций на странице, показаны первые 200 позиций\n"
+                f"• Меню работает 24 часа и сохраняется после перезапуска\n\n"
                 f"🎬 Поддерживаемые платформы:\n{platforms_text}\n\n"
                 f"❗ Ограничения:\n"
                 f"• Максимальный размер файла: {MAX_UPLOAD_SIZE_MB}MB\n"

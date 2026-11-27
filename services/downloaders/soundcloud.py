@@ -1,6 +1,7 @@
 """
 Загрузчик для SoundCloud
 """
+from utils.user_errors import record_download_error
 import os
 from typing import Optional, Dict, Any, Callable
 from pathlib import Path
@@ -49,5 +50,6 @@ class SoundCloudDownloader(BaseDownloader):
                 'duration': None
             }
         except Exception as e:
+            record_download_error(e)
             logger.error(f"SoundCloud download error: {e}")
             return None

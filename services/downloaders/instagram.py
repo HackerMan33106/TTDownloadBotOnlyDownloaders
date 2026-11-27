@@ -1,6 +1,7 @@
 """
 Загрузчик для Instagram (Reels, Posts, Stories)
 """
+from utils.user_errors import record_download_error
 import os
 import requests
 from typing import Optional, Dict, Any, Callable
@@ -75,6 +76,7 @@ class InstagramDownloader(BaseDownloader):
                 }
             return None
         except Exception as e:
+            record_download_error(e)
             logger.warning(f"Instagram extract_info fallback failed: {e}")
             return None
         finally:
@@ -127,6 +129,7 @@ class InstagramDownloader(BaseDownloader):
                 'duration': None
             }
         except Exception as e:
+            record_download_error(e)
             error_msg = str(e).lower()
             logger.error(f"Instagram download error: {e}")
             

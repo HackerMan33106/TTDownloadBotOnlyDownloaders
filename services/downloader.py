@@ -1,6 +1,7 @@
 """
 Сервисы скачивания контента из TikTok
 """
+from utils.user_errors import record_download_error
 import os
 import time
 import asyncio
@@ -52,6 +53,7 @@ async def download_slideshow_sync(url: str, attempt: int = 1):
             stdout_text = stdout.decode('utf-8', errors='ignore')
             stderr_text = stderr.decode('utf-8', errors='ignore')
         except asyncio.TimeoutError:
+            record_download_error(TimeoutError())
             process.kill()
             await process.wait()
             logger.error(f"⏱️ Таймаут gallery-dl (попытка {attempt}) - превышено 180 секунд")
@@ -69,6 +71,7 @@ async def download_slideshow_sync(url: str, attempt: int = 1):
 
         # Проверяем код возврата
         if process.returncode != 0:
+            record_download_error(stderr_text)
             logger.error(f"❌ gallery-dl вернул код ошибки {process.returncode}")
 
             # Проверяем на временные HTTP ошибки
@@ -93,6 +96,7 @@ async def download_slideshow_sync(url: str, attempt: int = 1):
             logger.warning(f"Содержимое папки: {list(output_dir.iterdir())}")
             return None
     except Exception as e:
+        record_download_error(e)
         logger.error(f"❌ Ошибка скачивания слайдшоу (попытка {attempt}): {str(e)}")
         if attempt < MAX_DOWNLOAD_RETRIES:
             logger.info(f"🔄 Повторная попытка {attempt + 1}/{MAX_DOWNLOAD_RETRIES}")
@@ -140,6 +144,7 @@ def download_slideshow_with_ytdlp(url: str, attempt: int = 1):
             return [str(f) for f in files]
         return None
     except yt_dlp.utils.DownloadError as e:
+        record_download_error(e)
         error_msg = str(e)
         if is_retryable_error(error_msg):
             logger.warning(f"⚠️ Временная ошибка сервера в yt-dlp (попытка {attempt}): {error_msg[:150]}")
@@ -156,6 +161,7 @@ def download_slideshow_with_ytdlp(url: str, attempt: int = 1):
                 return download_slideshow_with_ytdlp(url, attempt + 1)
         return None
     except Exception as e:
+        record_download_error(e)
         error_msg = str(e)
         logger.error(f"❌ Неожиданная ошибка в yt-dlp (попытка {attempt}): {error_msg[:200]}")
         if attempt < MAX_DOWNLOAD_RETRIES:
@@ -204,6 +210,7 @@ def download_video_sync(url: str, attempt: int = 1):
             files = list(TEMP_DIR.glob(f"tiktok_{video_id}*"))
             return str(files[0]) if files else None
     except yt_dlp.utils.DownloadError as e:
+        record_download_error(e)
         error_msg = str(e)
         if is_retryable_error(error_msg):
             logger.warning(f"⚠️ Временная ошибка сервера (попытка {attempt}): {error_msg[:150]}")
@@ -220,6 +227,7 @@ def download_video_sync(url: str, attempt: int = 1):
                 return download_video_sync(url, attempt + 1)
         return None
     except Exception as e:
+        record_download_error(e)
         error_msg = str(e)
         logger.error(f"❌ Неожиданная ошибка (попытка {attempt}): {error_msg[:200]}")
         if attempt < MAX_DOWNLOAD_RETRIES:
@@ -240,14 +248,14 @@ async def download_slideshow(url: str):
     # Если gallery-dl не смог, пробуем yt-dlp (синхронная функция)
     if result is None:
         logger.info("🔄 gallery-dl не смог скачать, пробуем yt-dlp...")
-        result = await asyncio.get_event_loop().run_in_executor(None, download_slideshow_with_ytdlp, url)
+        result = await asyncio.to_thread(download_slideshow_with_ytdlp, url)
 
     return result
 
 
 async def download_video(url: str):
     """Скачивание видео (асинхронная обёртка)"""
-    return await asyncio.get_event_loop().run_in_executor(None, download_video_sync, url)
+    return await asyncio.to_thread(download_video_sync, url)
 
 
 async def download_tiktok_content(url: str):

@@ -9,6 +9,7 @@ from .admin_management import router as admin_router
 from .whitelist_management import router as whitelist_router
 from .download_video import router as download_video_router
 from .storage import router as storage_router
+from .youtube_playlist import router as youtube_playlist_router
 
 def get_commands_router() -> Router:
     """Объединяет все роутеры команд"""
@@ -18,6 +19,7 @@ def get_commands_router() -> Router:
     main_router.include_router(info_router)
     main_router.include_router(admin_router)
     main_router.include_router(whitelist_router)
+    main_router.include_router(youtube_playlist_router)
     main_router.include_router(download_video_router)
     main_router.include_router(storage_router)
 

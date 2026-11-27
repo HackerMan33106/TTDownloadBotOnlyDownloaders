@@ -1,6 +1,7 @@
 """
 Загрузчик для Facebook
 """
+from utils.user_errors import record_download_error
 import os
 from typing import Optional, Dict, Any, Callable
 from pathlib import Path
@@ -55,6 +56,7 @@ class FacebookDownloader(BaseDownloader):
                 'duration': None
             }
         except Exception as e:
+            record_download_error(e)
             logger.error(f"Facebook download error: {e}")
             # Фоллбек на gallery-dl для фото
             logger.info("Facebook: пробуем gallery-dl для фото...")

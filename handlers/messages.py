@@ -43,6 +43,7 @@ from utils.social import (
 from services.social_downloader import download_social_content
 from utils.telegram_photos import send_photos, is_photo_processing_error
 from middleware.access import register_access_middleware
+from utils.user_errors import user_error, with_error_context
 
 
 router = Router()
@@ -135,6 +136,7 @@ async def handle_message(message: types.Message, bot: Bot):
         pass
 
 
+@with_error_context
 async def process_single_url(original_message: types.Message, url: str, msg: types.Message, user_link: str, bot: Bot, only_audio: bool = False):
     """Обрабатывает одну ссылку TikTok или YouTube Shorts."""
     # Очищаем URL для отображения в caption
@@ -147,7 +149,7 @@ async def process_single_url(original_message: types.Message, url: str, msg: typ
         keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🗑️ Удалить", callback_data=secure_callback(f"delete_error:{original_message.from_user.id}"))]
         ])
-        await msg.edit_text("❌ Произошла ошибка при обработке запроса", reply_markup=keyboard)
+        await msg.edit_text(user_error(), reply_markup=keyboard)
         return
 
     user_id = original_message.from_user.id
@@ -475,7 +477,7 @@ async def process_single_url(original_message: types.Message, url: str, msg: typ
             if not is_first:
                 from utils.helpers import create_delete_button
                 await msg.edit_text(
-                    "❌ Произошла ошибка при обработке запроса",
+                    user_error(),
                     reply_markup=create_delete_button(original_message)
                 )
                 if needs_limit_check:
@@ -515,7 +517,7 @@ async def process_single_url(original_message: types.Message, url: str, msg: typ
                 [InlineKeyboardButton(text="🗑️ Удалить", callback_data=secure_callback(f"delete_error:{user_id}"))]
             ])
             await msg.edit_text(
-                "❌ Произошла ошибка при обработке запроса",
+                user_error(),
                 reply_markup=keyboard
             )
             logger.error(f"❌ Не удалось скачать {content_name} из ссылки: {url}")
@@ -539,7 +541,7 @@ async def process_single_url(original_message: types.Message, url: str, msg: typ
                 [InlineKeyboardButton(text="🗑️ Удалить", callback_data=secure_callback(f"delete_error:{user_id}"))]
             ])
             await msg.edit_text(
-                "❌ Произошла ошибка при обработке запроса",
+                user_error(e, stage="processing"),
                 reply_markup=keyboard
             )
             
@@ -549,7 +551,7 @@ async def process_single_url(original_message: types.Message, url: str, msg: typ
                 await decrement_usage(user_id)
                 logger.info(f"⏪ Откат счётчика для пользователя {user_id} из-за ошибки обработки")
         except Exception:
-            await original_message.reply("❌ Произошла ошибка при обработке запроса")
+            await original_message.reply(user_error(e, stage="processing"))
     finally:
         from utils.download_lock import release_download_lock
         await release_download_lock(clean_url)
@@ -986,7 +988,7 @@ async def _process_slideshow(original_message, content_path, caption_text, clean
         else:
             logger.error(f"❌ Ошибка отправки медиа-группы: {str(media_group_error)}")
             try:
-                await msg.edit_text("❌ Не удалось отправить фотографии")
+                await msg.edit_text(user_error(media_group_error, stage="photo"))
             except:
                 pass
     
@@ -1254,6 +1256,7 @@ async def _process_video(original_message, content_path, caption_text, clean_url
 # ==================== ОБРАБОТЧИК СОЦСЕТЕЙ (X, Reddit, Facebook) ====================
 
 @router.message(F.text & ~F.text.startswith('/'), has_social_url)
+@with_error_context
 async def handle_social_message(message: types.Message, bot: Bot):
     """Обработчик ссылок из X/Twitter, Reddit, Facebook"""
     await ruser(message.from_user)
@@ -1335,7 +1338,7 @@ async def handle_social_message(message: types.Message, bot: Bot):
             _err_keyboard = InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🗑️ Удалить", callback_data=secure_callback(f"delete_error:{user_id}"))]
             ])
-            await msg.edit_text("❌ Произошла ошибка при обработке запроса", reply_markup=_err_keyboard)
+            await msg.edit_text(user_error(), reply_markup=_err_keyboard)
             # Откатываем счётчик
             limit_data = await get_user_limit(user_id)
             if limit_data:
@@ -1433,7 +1436,7 @@ async def handle_social_message(message: types.Message, bot: Bot):
         _err_keyboard = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🗑️ Удалить", callback_data=secure_callback(f"delete_error:{user_id}"))]
         ])
-        await msg.edit_text("❌ Произошла ошибка при обработке запроса", reply_markup=_err_keyboard)
+        await msg.edit_text(user_error(e, stage="processing"), reply_markup=_err_keyboard)
         limit_data = await get_user_limit(user_id)
         if limit_data:
             await decrement_usage(user_id)

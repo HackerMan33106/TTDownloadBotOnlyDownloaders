@@ -1,6 +1,7 @@
 """
 Загрузчик для Reddit
 """
+from utils.user_errors import record_download_error
 import os
 from typing import Optional, Dict, Any, Callable
 from pathlib import Path
@@ -51,6 +52,7 @@ class RedditDownloader(BaseDownloader):
                 'duration': None
             }
         except Exception as e:
+            record_download_error(e)
             logger.error(f"Reddit download error: {e}")
             # Фоллбек на gallery-dl для фото-постов и 403 ошибок
             logger.info("Reddit: пробуем gallery-dl...")

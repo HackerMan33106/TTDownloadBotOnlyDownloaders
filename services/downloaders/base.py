@@ -1,6 +1,7 @@
 """
 Базовый класс для загрузчиков видео
 """
+from utils.user_errors import record_download_error
 import os
 import shutil
 import subprocess
@@ -36,6 +37,7 @@ def get_readonly_cookies_path() -> Optional[str]:
         shutil.copyfile(COOKIES_PATH, tmp_path)
         return str(tmp_path)
     except OSError as e:
+        record_download_error(e)
         logger.warning(f"⚠️ Не удалось скопировать cookies.txt: {e}")
         return None
 
@@ -61,6 +63,7 @@ def download_images_via_gallery_dl(url: str, output_dir: str) -> Optional[Dict[s
         result = subprocess.run(command, capture_output=True, text=True, timeout=120)
 
         if result.returncode != 0 and result.stderr:
+            record_download_error(result.stderr)
             logger.warning(f"gallery-dl stderr: {result.stderr[:300]}")
 
         image_exts = ('.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp')
@@ -94,9 +97,11 @@ def download_images_via_gallery_dl(url: str, output_dir: str) -> Optional[Dict[s
                 'duration': None,
             }
     except subprocess.TimeoutExpired:
+        record_download_error(TimeoutError())
         logger.error("⏱️ gallery-dl timeout")
         return None
     except Exception as e:
+        record_download_error(e)
         logger.error(f"❌ gallery-dl error: {e}")
         return None
     finally:

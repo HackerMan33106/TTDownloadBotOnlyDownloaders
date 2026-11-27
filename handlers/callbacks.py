@@ -22,11 +22,14 @@ from utils.helpers import get_user_link, get_random_deny_message, get_disk_usage
 from utils.tiktok import extract_all_tiktok_urls, clean_tiktok_url
 from services.downloader import download_video_sync, download_slideshow_sync
 from handlers.commands.download_video import clean_url, find_downloader
+from utils.user_errors import user_error, with_error_context, download_error_code
+from utils.youtube import youtube_playlist_url
 
 router = Router()
 
 
 @router.callback_query(F.data.startswith(("delete_universal", "delete_ping", "delete_video", "delete_slideshow", "delete_aiogram", "delete_error", "delete_storage", "delete_bl_msg", "delete_check", "delete_cookies", "delete_help_msg", "delete_stats_msg", "delete_message", "delete_parts", "show_cookies_copy", "extract_audio", "delete_audio", "send_slideshow_audio", "send_cached_audio", "dl_audio", "cleanup_temp", "explain_error", "clear_cache", "storage_auto", "sec")))
+@with_error_context
 async def button_callback(callback: types.CallbackQuery, bot: Bot):
     """Обработчик всех callback-кнопок"""
     # Логируем ВСЕ нажатия кнопок для отладки
@@ -503,7 +506,7 @@ async def button_callback(callback: types.CallbackQuery, bot: Bot):
 
         except Exception as e:
             logger.error(f"❌ Ошибка отправки кэшированного аудио: {e}")
-            await callback.answer("❌ Ошибка отправки", show_alert=True)
+            await callback.answer(user_error(e, stage='upload'), show_alert=True)
                 
     elif action == "delete_error":
         if len(callback_data) > 1:
@@ -1315,7 +1318,7 @@ async def button_callback(callback: types.CallbackQuery, bot: Bot):
                 
             except Exception as e:
                 logger.error(f"❌ Ошибка при отправке аудио слайдшоу: {e}")
-                await callback.answer("❌ Ошибка при отправке аудио", show_alert=True)
+                await callback.answer(user_error(e, stage='upload'), show_alert=True)
         else:
             await callback.answer("❌ Ошибка данных", show_alert=True)
     
@@ -1340,6 +1343,13 @@ async def button_callback(callback: types.CallbackQuery, bot: Bot):
                 return
 
             logger.info(f"🎵 dl_audio: Извлечен URL из caption: {url}")
+
+            if youtube_playlist_url(url):
+                from handlers.commands.youtube_playlist import open_playlist
+                await callback.answer('Выберите ролики из плейлиста.')
+                request = callback.message.model_copy(update={'from_user': callback.from_user}).as_(bot)
+                await open_playlist(request, url)
+                return
 
             # Проверяем кэш перед загрузкой
             clean = clean_url(url)
@@ -1452,7 +1462,11 @@ async def button_callback(callback: types.CallbackQuery, bot: Bot):
                 await status_msg.edit_text("⏳ Скачиваю видео для извлечения аудио...")
                 
                 # Скачиваем видео через загрузчик (он знает как работать с платформой)
-                result = await downloader.download(url, temp_dir)
+                result = await asyncio.to_thread(lambda: asyncio.run(downloader.download(url, temp_dir)))
+
+                if not result and download_error_code():
+                    await status_msg.edit_text(user_error())
+                    return
                 
                 if not result or not result.get('file_path') or not os.path.exists(result['file_path']):
                     # Фоллбэк: пробуем напрямую через yt-dlp с аудио
@@ -1475,11 +1489,8 @@ async def button_callback(callback: types.CallbackQuery, bot: Bot):
                     
                     if process.returncode != 0:
                         error_text = stderr.decode('utf-8', errors='replace')[:500]
-                        try:
-                            await status_msg.delete()
-                        except:
-                            pass
-                        await callback.answer("❌ Ошибка загрузки аудио", show_alert=True)
+                        logger.error('Audio download failed: %s', error_text)
+                        await status_msg.edit_text(user_error(error_text))
                         return
 
                     # Ищем скачанный аудио файл
@@ -1753,7 +1764,7 @@ async def button_callback(callback: types.CallbackQuery, bot: Bot):
                 
         except Exception as e:
             logger.error(f"Ошибка загрузки аудио: {e}")
-            await callback.answer("❌ Ошибка загрузки", show_alert=True)
+            await callback.message.answer(user_error(e, stage='processing'))
 
 
 def register_callback_handlers(dp):

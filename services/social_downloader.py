@@ -2,6 +2,7 @@
 Сервис скачивания контента из социальных сетей (X/Twitter, Reddit, Facebook)
 Использует gallery-dl и yt-dlp как backend
 """
+from utils.user_errors import record_download_error
 import os
 import time
 import asyncio
@@ -56,6 +57,7 @@ def download_social_images_sync(url: str, attempt: int = 1) -> list | None:
 
         if result.returncode != 0:
             if result.stderr:
+                record_download_error(result.stderr)
                 logger.warning(f"gallery-dl stderr: {result.stderr[:300]}")
             if attempt < MAX_DOWNLOAD_RETRIES:
                 time.sleep(3)
@@ -77,11 +79,13 @@ def download_social_images_sync(url: str, attempt: int = 1) -> list | None:
         return None
 
     except subprocess.TimeoutExpired:
+        record_download_error(TimeoutError())
         logger.error(f"⏱️ Таймаут gallery-dl (попытка {attempt})")
         if attempt < MAX_DOWNLOAD_RETRIES:
             return download_social_images_sync(url, attempt + 1)
         return None
     except Exception as e:
+        record_download_error(e)
         logger.error(f"❌ gallery-dl ошибка: {str(e)[:200]}")
         if attempt < MAX_DOWNLOAD_RETRIES:
             return download_social_images_sync(url, attempt + 1)
@@ -135,6 +139,7 @@ def download_social_video_sync(url: str, attempt: int = 1) -> str | None:
         return None
 
     except yt_dlp.utils.DownloadError as e:
+        record_download_error(e)
         error_msg = str(e)
         # Не ретраим если это "нет видео" — сразу fallback на gallery-dl
         if _is_no_media_error(error_msg):
@@ -146,6 +151,7 @@ def download_social_video_sync(url: str, attempt: int = 1) -> str | None:
             return download_social_video_sync(url, attempt + 1)
         return None
     except Exception as e:
+        record_download_error(e)
         logger.error(f"❌ yt-dlp ошибка: {str(e)[:200]}")
         if attempt < MAX_DOWNLOAD_RETRIES:
             time.sleep(3)
@@ -164,15 +170,13 @@ async def download_social_content(url: str) -> tuple:
         tuple: (content_path, content_type)
         content_type: "images" (list путей), "video" (str путь), None
     """
-    loop = asyncio.get_event_loop()
-    
     # Сначала пробуем скачать изображения (через gallery-dl) — быстрее для фото-постов
-    images = await loop.run_in_executor(None, download_social_images_sync, url)
+    images = await asyncio.to_thread(download_social_images_sync, url)
     if images:
         return images, "images"
     
     # Если изображений нет, пробуем скачать как видео (через yt-dlp)
-    video_path = await loop.run_in_executor(None, download_social_video_sync, url)
+    video_path = await asyncio.to_thread(download_social_video_sync, url)
     if video_path:
         return video_path, "video"
     
