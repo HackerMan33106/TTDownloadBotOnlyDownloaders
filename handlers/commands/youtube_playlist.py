@@ -143,7 +143,7 @@ async def playlist_callback(callback: CallbackQuery):
                 return
             if action == 'close':
                 await callback.answer()
-                await callback.message.edit_text('Выбор закрыт. Чтобы открыть список снова, отправьте ссылку на плейлист.')
+                await callback.message.delete()
                 await delete_menu(token)
                 return
             if action == 'page' and argument.isdecimal():
