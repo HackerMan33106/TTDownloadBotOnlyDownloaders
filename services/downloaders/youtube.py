@@ -1,6 +1,8 @@
 """
 Загрузчик для YouTube и YouTube Music
 """
+from utils.media_limits import limited_ytdlp_options, MediaDurationError
+
 import os
 from typing import Optional, Dict, Any, Callable
 from pathlib import Path
@@ -82,9 +84,13 @@ class YouTubeDownloader(BaseDownloader):
                 if cookies_copy:
                     opts['cookiefile'] = cookies_copy
                 try:
-                    with yt_dlp.YoutubeDL(opts) as ydl:
+                    with yt_dlp.YoutubeDL(limited_ytdlp_options(opts)) as ydl:
                         ydl.download([url])
                     break
+                except MediaDurationError as error:
+                    record_download_error(error)
+                    logger.warning('Media rejected before download: %s', error)
+                    return None
                 except yt_dlp.utils.DownloadError as error:
                     record_download_error(error)
                     auth_failure = is_youtube_auth_error(error) or (
@@ -109,6 +115,10 @@ class YouTubeDownloader(BaseDownloader):
                 'thumbnail': None,
                 'duration': None
             }
+        except MediaDurationError as error:
+            record_download_error(error)
+            logger.warning('Media rejected before download: %s', error)
+            return None
         except Exception as e:
             if diagnostic and diagnostic.auth_warning and 'requested format is not available' in str(e).lower():
                 record_download_error('Sign in required')

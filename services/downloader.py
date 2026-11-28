@@ -1,6 +1,9 @@
 """
 Сервисы скачивания контента из TikTok
 """
+from utils.media_limits import limited_ytdlp_options, MediaDurationError
+from utils.media_limits import GALLERY_SLIDESHOW_FILTER
+
 from utils.user_errors import record_download_error
 import os
 import time
@@ -29,6 +32,7 @@ async def download_slideshow_sync(url: str, attempt: int = 1):
             "gallery-dl",
             "--directory", str(output_dir),
             "--filename", "{num:>02}.{extension}",
+            "--filter", GALLERY_SLIDESHOW_FILTER,
         ]
 
         # Добавляем cookies если файл существует (для обхода возрастного ограничения)
@@ -134,7 +138,7 @@ def download_slideshow_with_ytdlp(url: str, attempt: int = 1):
             ydl_opts['cookiefile'] = cookies_copy
 
         logger.info(f"🔄 Пробуем yt-dlp для слайдшоу: {url} (попытка {attempt}/{MAX_DOWNLOAD_RETRIES})")
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        with yt_dlp.YoutubeDL(limited_ytdlp_options(ydl_opts)) as ydl:
             info = ydl.extract_info(url, download=True)
             
         # Собираем скачанные файлы
@@ -142,6 +146,10 @@ def download_slideshow_with_ytdlp(url: str, attempt: int = 1):
         if files:
             logger.info(f"✅ yt-dlp скачал {len(files)} файлов")
             return [str(f) for f in files]
+        return None
+    except MediaDurationError as error:
+        record_download_error(error)
+        logger.warning('Media rejected before download: %s', error)
         return None
     except yt_dlp.utils.DownloadError as e:
         record_download_error(e)
@@ -199,7 +207,7 @@ def download_video_sync(url: str, attempt: int = 1):
 
         logger.info(f"🎥 Скачивание видео из {url} (попытка {attempt}/{MAX_DOWNLOAD_RETRIES})")
         
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        with yt_dlp.YoutubeDL(limited_ytdlp_options(ydl_opts)) as ydl:
             ydl.download([url])
             
             for ext in ['mp4', 'webm', 'mkv']:
@@ -209,6 +217,10 @@ def download_video_sync(url: str, attempt: int = 1):
             
             files = list(TEMP_DIR.glob(f"tiktok_{video_id}*"))
             return str(files[0]) if files else None
+    except MediaDurationError as error:
+        record_download_error(error)
+        logger.warning('Media rejected before download: %s', error)
+        return None
     except yt_dlp.utils.DownloadError as e:
         record_download_error(e)
         error_msg = str(e)

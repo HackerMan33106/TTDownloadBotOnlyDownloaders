@@ -7,6 +7,9 @@ import asyncio
 _failure = ContextVar('download_failure', default=None)
 
 MESSAGES = {
+    'duration': '❌ Видео длиннее 15 минут. Выберите ролик длительностью до 15 минут включительно. Ограничение действует и при скачивании только аудио.',
+    'duration_unknown': '❌ Сайт не сообщил длительность ролика, поэтому бот не может безопасно начать скачивание. Попробуйте другую ссылку.',
+    'duration_live': '❌ Прямые трансляции и ещё не начавшиеся ролики не скачиваются. Отправьте ссылку на завершённый ролик.',
     'country': '❌ Автор ограничил доступ к этому ролику по странам. Бот не может скачать его из своего региона.',
     'auth': '❌ Сайт требует подтверждения входа или возраста. Попробуйте позже; если ошибка повторяется, сообщите владельцу бота.',
     'unavailable': '❌ Материал удалён, закрыт или недоступен по этой ссылке. Проверьте, открывается ли он у вас.',
@@ -27,6 +30,12 @@ MESSAGES = {
 
 def classify_error(error) -> str | None:
     text = str(error).lower()
+    if 'media_duration_limit' in text:
+        return 'duration'
+    if 'media_duration_unknown' in text:
+        return 'duration_unknown'
+    if 'media_duration_live' in text:
+        return 'duration_live'
     if any(s in text for s in ('not available in your country', 'available in your country', 'geo-restricted', 'geo restricted')):
         return 'country'
     if any(s in text for s in ('sign in', 'log in', 'login required', 'cookies are no longer valid', 'confirm your age', 'age-restricted', 'authentication required', 'not a bot')):

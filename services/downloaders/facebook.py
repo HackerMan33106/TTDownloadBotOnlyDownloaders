@@ -1,6 +1,8 @@
 """
 Загрузчик для Facebook
 """
+from utils.media_limits import limited_ytdlp_options, MediaDurationError
+
 from utils.user_errors import record_download_error
 import os
 from typing import Optional, Dict, Any, Callable
@@ -42,7 +44,7 @@ class FacebookDownloader(BaseDownloader):
                 opts['progress_hooks'] = [progress_hook]
             
             logger.info(f"Facebook: Загрузка {url}")
-            with yt_dlp.YoutubeDL(opts) as ydl:
+            with yt_dlp.YoutubeDL(limited_ytdlp_options(opts)) as ydl:
                 ydl.download([url])
             
             files = list(Path(output_dir).glob('*'))
@@ -55,6 +57,10 @@ class FacebookDownloader(BaseDownloader):
                 'thumbnail': None,
                 'duration': None
             }
+        except MediaDurationError as error:
+            record_download_error(error)
+            logger.warning('Media rejected before download: %s', error)
+            return None
         except Exception as e:
             record_download_error(e)
             logger.error(f"Facebook download error: {e}")

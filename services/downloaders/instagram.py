@@ -1,6 +1,8 @@
 """
 Загрузчик для Instagram (Reels, Posts, Stories)
 """
+from utils.media_limits import limited_ytdlp_options, MediaDurationError
+
 from utils.user_errors import record_download_error
 import os
 import requests
@@ -38,7 +40,7 @@ class InstagramDownloader(BaseDownloader):
             if cookies_copy:
                 opts['cookiefile'] = cookies_copy
 
-            with yt_dlp.YoutubeDL(opts) as ydl:
+            with yt_dlp.YoutubeDL(limited_ytdlp_options(opts)) as ydl:
                 info = ydl.extract_info(url, download=False)
             
             if not info:
@@ -75,6 +77,10 @@ class InstagramDownloader(BaseDownloader):
                     'duration': None
                 }
             return None
+        except MediaDurationError as error:
+            record_download_error(error)
+            logger.warning('Media rejected before download: %s', error)
+            return None
         except Exception as e:
             record_download_error(e)
             logger.warning(f"Instagram extract_info fallback failed: {e}")
@@ -107,7 +113,7 @@ class InstagramDownloader(BaseDownloader):
                 opts['progress_hooks'] = [progress_hook]
             
             logger.info(f"Instagram: Загрузка {url}")
-            with yt_dlp.YoutubeDL(opts) as ydl:
+            with yt_dlp.YoutubeDL(limited_ytdlp_options(opts)) as ydl:
                 ydl.download([url])
             
             media_exts = ['*.mp4', '*.jpg', '*.jpeg', '*.png', '*.webp', '*.webm']
@@ -128,6 +134,10 @@ class InstagramDownloader(BaseDownloader):
                 'thumbnail': None,
                 'duration': None
             }
+        except MediaDurationError as error:
+            record_download_error(error)
+            logger.warning('Media rejected before download: %s', error)
+            return None
         except Exception as e:
             record_download_error(e)
             error_msg = str(e).lower()

@@ -3,6 +3,9 @@
 Использует Spotify Web API для получения названия трека,
 затем yt-dlp для поиска и загрузки с YouTube
 """
+from utils.media_limits import limited_ytdlp_options, MediaDurationError
+from utils.user_errors import record_download_error
+
 import os
 import re
 import asyncio
@@ -121,7 +124,7 @@ class SpotifyDownloader(BaseDownloader):
                 opts['progress_hooks'] = [progress_hook]
             
             logger.info(f"Spotify: Загрузка через yt-dlp: {yt_query}")
-            with yt_dlp.YoutubeDL(opts) as ydl:
+            with yt_dlp.YoutubeDL(limited_ytdlp_options(opts)) as ydl:
                 ydl.download([yt_query])
             
             # Ищем загруженный файл
@@ -144,6 +147,10 @@ class SpotifyDownloader(BaseDownloader):
                 'duration': None
             }
             
+        except MediaDurationError as error:
+            record_download_error(error)
+            logger.warning('Media rejected before download: %s', error)
+            return None
         except Exception as e:
             logger.error(f"Spotify download error: {e}")
             return None

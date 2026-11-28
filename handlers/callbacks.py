@@ -24,6 +24,8 @@ from services.downloader import download_video_sync, download_slideshow_sync
 from handlers.commands.download_video import clean_url, find_downloader
 from utils.user_errors import user_error, with_error_context, download_error_code
 from utils.youtube import youtube_playlist_url
+from utils.media_limits import check_media_duration, MediaDurationError
+from services.audio_fallback import download_audio_fallback
 
 router = Router()
 
@@ -48,6 +50,15 @@ async def button_callback(callback: types.CallbackQuery, bot: Bot):
     callback_data = raw_data.split(":")
     action = callback_data[0]
     current_user_id = callback.from_user.id
+
+    if action in ('extract_audio', 'send_cached_audio', 'dl_audio', 'download_audio') and callback.message:
+        media = callback.message.video or callback.message.audio
+        if media and media.duration:
+            try:
+                check_media_duration({'duration': media.duration})
+            except MediaDurationError as error:
+                await callback.answer(user_error(error), show_alert=True)
+                return
 
     #logger.info(f"🎯 action = {action}, callback_data = {callback_data}, user_id = {current_user_id}")
 
@@ -957,10 +968,10 @@ async def button_callback(callback: types.CallbackQuery, bot: Bot):
             audio_path = None
             
             try:
-                video_path = download_video_sync(video_url, attempt=1)
+                video_path = await asyncio.to_thread(download_video_sync, video_url, attempt=1)
                 
                 if not video_path or not os.path.exists(video_path):
-                    await callback.message.reply("❌ Не удалось скачать видео для извлечения аудио")
+                    await callback.message.reply(user_error())
                     return
                 
                 audio_path = os.path.join(temp_dir, f"audio_{int(time.time())}.mp3")
@@ -1474,24 +1485,7 @@ async def button_callback(callback: types.CallbackQuery, bot: Bot):
                     await status_msg.edit_text("⏳ Пробую альтернативный метод...")
                     
                     output_template = os.path.join(temp_dir, '%(title)s.%(ext)s')
-                    process = await asyncio.create_subprocess_exec(
-                        'yt-dlp',
-                        '-f', 'bestaudio',
-                        '-x',
-                        '--audio-format', 'mp3',
-                        '--no-playlist',
-                        '-o', output_template,
-                        url,
-                        stdout=asyncio.subprocess.PIPE,
-                        stderr=asyncio.subprocess.PIPE
-                    )
-                    stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=300)
-                    
-                    if process.returncode != 0:
-                        error_text = stderr.decode('utf-8', errors='replace')[:500]
-                        logger.error('Audio download failed: %s', error_text)
-                        await status_msg.edit_text(user_error(error_text))
-                        return
+                    await asyncio.to_thread(download_audio_fallback, url, output_template)
 
                     # Ищем скачанный аудио файл
                     audio_extensions = ('*.mp3', '*.m4a', '*.opus', '*.ogg', '*.webm', '*.wav', '*.flac', '*.aac')

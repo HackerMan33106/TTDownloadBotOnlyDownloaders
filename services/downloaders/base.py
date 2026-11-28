@@ -2,6 +2,7 @@
 Базовый класс для загрузчиков видео
 """
 from utils.user_errors import record_download_error
+from utils.media_limits import GALLERY_IMAGE_FILTER
 import os
 import shutil
 import subprocess
@@ -54,6 +55,7 @@ def download_images_via_gallery_dl(url: str, output_dir: str) -> Optional[Dict[s
             "--directory", output_dir,
             "--filename", "{num:>02}.{extension}",
             "--range", "1-20",
+            "--filter", GALLERY_IMAGE_FILTER,
         ]
         if cookies_copy:
             command.extend(["--cookies", cookies_copy])

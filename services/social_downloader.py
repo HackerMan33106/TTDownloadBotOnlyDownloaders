@@ -2,6 +2,9 @@
 Сервис скачивания контента из социальных сетей (X/Twitter, Reddit, Facebook)
 Использует gallery-dl и yt-dlp как backend
 """
+from utils.media_limits import limited_ytdlp_options, MediaDurationError
+from utils.media_limits import GALLERY_IMAGE_FILTER
+
 from utils.user_errors import record_download_error
 import os
 import time
@@ -42,6 +45,7 @@ def download_social_images_sync(url: str, attempt: int = 1) -> list | None:
             "--directory", str(output_dir),
             "--filename", "{num:>02}.{extension}",
             "--range", "1-20",  # Лимит фото
+            "--filter", GALLERY_IMAGE_FILTER,
         ]
 
         cookies_copy = get_readonly_cookies_path()
@@ -121,7 +125,7 @@ def download_social_video_sync(url: str, attempt: int = 1) -> str | None:
         platform = get_platform_name(url) or "unknown"
         logger.info(f"🎬 Запуск yt-dlp для {platform}: {url} (попытка {attempt}/{MAX_DOWNLOAD_RETRIES})")
 
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        with yt_dlp.YoutubeDL(limited_ytdlp_options(ydl_opts)) as ydl:
             ydl.download([url])
 
             for ext in ['mp4', 'webm', 'mkv']:
@@ -138,6 +142,10 @@ def download_social_video_sync(url: str, attempt: int = 1) -> str | None:
 
         return None
 
+    except MediaDurationError as error:
+        record_download_error(error)
+        logger.warning('Media rejected before download: %s', error)
+        return None
     except yt_dlp.utils.DownloadError as e:
         record_download_error(e)
         error_msg = str(e)
