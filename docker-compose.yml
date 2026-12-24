@@ -16,8 +16,8 @@ services:
       TELEGRAM_VERBOSITY: "1"
     volumes:
       - telegram-bot-api-data:/var/lib/telegram-bot-api
-    ports:
-      - "8081:8081"  # Внешний порт 8081 мапится на внутренний 8081
+    # Порт 8081 НЕ публикуется наружу — доступ только внутри docker-сети (http://telegram-bot-api:8081)
+    mem_limit: 1g
 
   # Ваш бот
   bot:
